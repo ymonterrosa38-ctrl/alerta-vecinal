@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>AlertaVecinal - Seguridad Comunitaria</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; user-select: none; }
+    input, textarea, select { user-select: text; }
+    @keyframes pulse-border {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      50% { box-shadow: 0 0 0 18px rgba(239, 68, 68, 0); }
+    }
+    .sos-pulse { animation: pulse-border 2s infinite; }
+    @keyframes blink-bg {
+      0%, 100% { background-color: #b91c1c; }
+      50% { background-color: #7f1d1d; }
+    }
+    .banner-blink { animation: blink-bg 1s infinite; }
+    .ring-progress {
+      transition: stroke-dashoffset 0.05s linear;
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans">
+
+  <!-- Banner de Alerta Activa -->
+  <div id="activeBanner" class="hidden banner-blink text-white px-4 py-3 shadow-lg sticky top-0 z-50">
+    <div class="max-w-md mx-auto space-y-2">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-3 h-3 rounded-full bg-white animate-ping"></span>
+          <span class="font-bold text-sm uppercase tracking-wider">Alerta Activa</span>
+        </div>
+        <span id="bannerTimer" class="font-mono text-sm bg-black/30 px-2 py-0.5 rounded">00:00</span>
+      </div>
+      <div id="bannerDetails" class="text-xs text-red-100 leading-snug"></div>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <a id="bannerMapsLink" href="#" target="_blank" rel="noopener noreferrer"
+           class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">
+          <span>📍</span> Abrir en Google Maps
+        </a>
+        <button id="muteBtn" onclick="toggleMute()"
+                class="px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-semibold">
+          🔇 Silenciar
+        </button>
+        <button onclick="stopActiveAlarm()"
+                class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold ml-auto">
+          Detener Alarma
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Encabezado -->
+  <header class="bg-slate-900/90 border-b border-slate-800 px-4 py-3 sticky top-0 z-40">
+    <div class="max-w-md mx-auto flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-extrabold tracking-tight flex items-center gap-2">
+          <span class="text-red-500">🚨</span> AlertaVecinal
+        </h1>
+        <p class="text-[11px] text-slate-400">Red de Seguridad Comunitaria</p>
+      </div>
+      <div id="communityStatus" class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-xs font-semibold">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        Segura
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenido principal -->
+  <main class="flex-1 max-w-md w-full mx-auto px-4 py-5 pb-24">
+
+    <!-- Pestaña 1: Alarma SOS -->
+    <section id="tab-sos" class="space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tipo de incidente</label>
+        <div class="grid grid-cols-1 gap-2" id="incidentSelector">
+          <button type="button" data-type="Robo en proceso"
+                  class="incident-btn flex items-center justify-between px-4 py-3 rounded-xl border-2 border-red-500 bg-red-500/15 text-red-200 font-semibold text-sm transition">
+            <span>⚠️ Robo en proceso</span>
+            <span class="check text-red-400">●</span>
+          </button>
+          <button type="button" data-type="Actividad sospechosa"
+                  class="incident-btn flex items-center justify-between px-4 py-3 rounded-xl border-2 border-slate-800 bg-slate-950/60 text-slate-300 font-semibold text-sm transition">
+            <span>👀 Actividad sospechosa</span>
+            <span class="check text-transparent">●</span>
+          </button>
+          <button type="button" data-type="Emergencia"
+                  class="incident-btn flex items-center justify-between px-4 py-3 rounded-xl border-2 border-slate-800 bg-slate-950/60 text-slate-300 font-semibold text-sm transition">
+            <span>🆘 Emergencia médica / general</span>
+            <span class="check text-transparent">●</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Botón SOS -->
+      <div class="flex flex-col items-center justify-center py-4 space-y-4">
+        <div class="relative w-56 h-56 flex items-center justify-center">
+          <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 220 220">
+            <circle cx="110" cy="110" r="102" fill="none" stroke="#1e293b" stroke-width="10" />
+            <circle id="sosProgressRing" class="ring-progress" cx="110" cy="110" r="102" fill="none"
+                    stroke="#f87171" stroke-width="10" stroke-linecap="round"
+                    stroke-dasharray="640.88" stroke-dashoffset="640.88" />
+          </svg>
+          <button id="sosButton" type="button"
+                  class="sos-pulse w-44 h-44 rounded-full bg-gradient-to-b from-red-500 to-red-700 hover:from-red-400 hover:to-red-600 active:scale-95 transition flex flex-col items-center justify-center shadow-2xl border-4 border-red-400/40 focus:outline-none">
+            <span class="text-4xl font-black tracking-wider text-white">SOS</span>
+            <span id="sosSubtext" class="text-[11px] font-semibold uppercase tracking-widest text-red-100 mt-1">Mantener 1.5s</span>
+          </button>
+        </div>
+        <p id="sosHint" class="text-xs text-slate-400 text-center max-w-xs">
+          Mantén presionado el botón durante <strong>1.5 segundos</strong> para activar la sirena, capturar tu ubicación GPS y avisar a la comunidad.
+        </p>
+      </div>
+
+      <!-- Llamada rápida -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+        <div>
+          <p class="text-sm font-bold text-slate-100">Policía Nacional</p>
+          <p class="text-xs text-slate-400">Línea de emergencias</p>
+        </div>
+        <a href="tel:123"
+           class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center gap-1.5">
+          📞 Llamar 123
+        </a>
+      </div>
+    </section>
+
+    <!-- Pestaña 2: Historial / Feed -->
+    <section id="tab-feed" class="hidden space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold">Historial de Alertas</h2>
+        <button onclick="clearResolvedAlerts()" class="text-xs text-slate-400 hover:text-slate-200 underline">
+          Limpiar atendidas
+        </button>
+      </div>
+      <div id="feedContainer" class="space-y-3"></div>
+    </section>
+
+    <!-- Pestaña 3: Perfil y Contactos -->
+    <section id="tab-profile" class="hidden space-y-5">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <h2 class="text-base font-bold">Mi Perfil de Vecino</h2>
+        <p class="text-xs text-slate-400">Tu dirección sirve de respaldo inmediato si el GPS no tiene señal al activar la alarma.</p>
+        <div class="space-y-2.5">
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">Nombre</label>
+            <input id="profileName" type="text" placeholder="Ej: Carlos Martínez"
+                   class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-red-500" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">Dirección / Manzana / Referencia</label>
+            <input id="profileAddress" type="text" placeholder="Ej: Manzana C, Casa 12 - esquina"
+                   class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-red-500" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">Teléfono</label>
+            <input id="profilePhone" type="tel" placeholder="Ej: 300 123 4567"
+                   class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-red-500" />
+          </div>
+          <button onclick="saveProfile()"
+                  class="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-500 font-bold text-sm transition">
+            Guardar Perfil
+          </button>
+          <p id="profileSavedMsg" class="hidden text-xs text-emerald-400 text-center font-semibold">✓ Perfil guardado correctamente</p>
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <h2 class="text-base font-bold">Contactos de Emergencia</h2>
+        <div id="contactsList" class="space-y-2"></div>
+        <div class="pt-2 border-t border-slate-800 space-y-2">
+          <input id="newContactName" type="text" placeholder="Nombre (ej: Cuadrante Barrio)"
+                 class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-blue-500" />
+          <input id="newContactPhone" type="tel" placeholder="Teléfono"
+                 class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-blue-500" />
+          <button onclick="addContact()"
+                  class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 font-semibold text-sm transition">
+            + Agregar Contacto
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Navegación inferior -->
+  <nav class="fixed bottom-0 inset-x-0 bg-slate-900/95 border-t border-slate-800 backdrop-blur z-40">
+    <div class="max-w-md mx-auto grid grid-cols-3 text-xs font-semibold">
+      <button onclick="switchTab('sos')" id="nav-sos" class="py-3 flex flex-col items-center gap-1 text-red-400">
+        <span class="text-lg">🚨</span>
+        <span>Alarma</span>
+      </button>
+      <button onclick="switchTab('feed')" id="nav-feed" class="py-3 flex flex-col items-center gap-1 text-slate-400 relative">
+        <span class="text-lg">📋</span>
+        <span>Historial</span>
+        <span id="feedBadge" class="hidden absolute top-2 right-8 w-2 h-2 rounded-full bg-red-500"></span>
+      </button>
+      <button onclick="switchTab('profile')" id="nav-profile" class="py-3 flex flex-col items-center gap-1 text-slate-400">
+        <span class="text-lg">👤</span>
+        <span>Perfil</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    // --- Estado y persistencia local ---
+    const STORAGE_KEYS = {
+      profile: 'alertavecinal_profile_v1',
+      contacts: 'alertavecinal_contacts_v1',
+      alerts: 'alertavecinal_alerts_v1'
+    };
+
+    let selectedIncident = 'Robo en proceso';
+    let profile = JSON.parse(localStorage.getItem(STORAGE_KEYS.profile)) || {
+      nombre: '',
+      direccion: '',
+      telefono: ''
+    };
+    let contacts = JSON.parse(localStorage.getItem(STORAGE_KEYS.contacts)) || [
+      { id: 'c1', nombre: 'Policía Nacional', telefono: '123', sistema: true }
+    ];
+    let alerts = JSON.parse(localStorage.getItem(STORAGE_KEYS.alerts)) || [];
+
+    // --- Sirena Web Audio API ---
+    let audioCtx = null;
+    let sirenInterval = null;
+    let isMuted = false;
+    let activeAlertId = null;
+    let timerInterval = null;
+    let secondsElapsed = 0;
+
+    function startSiren() {
+      if (isMuted) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        stopSirenSoundOnly();
+        let high = true;
+        const playBeep = () => {
+          if (isMuted || !audioCtx) return;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.value = high ? 880 : 620;
+          gain.gain.value = 0.25;
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.35);
+          high = !high;
+        };
+        playBeep();
+        sirenInterval = setInterval(playBeep, 400);
+      } catch (e) {
+        console.warn('No se pudo iniciar audio:', e);
+      }
+    }
+
+    function stopSirenSoundOnly() {
+      if (sirenInterval) {
+        clearInterval(sirenInterval);
+        sirenInterval = null;
+      }
+    }
+
+    function toggleMute() {
+      isMuted = !isMuted;
+      const btn = document.getElementById('muteBtn');
+      if (isMuted) {
+        stopSirenSoundOnly();
+        btn.textContent = '🔊 Activar sonido';
+      } else {
+        startSiren();
+        btn.textContent = '🔇 Silenciar';
+      }
+    }
+
+    // --- Geolocalización ---
+    function obtenerUbicacionActual() {
+      return new Promise((resolve) => {
+        if (!('geolocation' in navigator)) {
+          resolve(null);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            resolve({
+              lat: Number(pos.coords.latitude.toFixed(6)),
+              lng: Number(pos.coords.longitude.toFixed(6)),
+              precision_m: Math.round(pos.coords.accuracy)
+            });
+          },
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 5000, maximumAge: 10000 }
+        );
+      });
+    }
+
+    function generarEnlaceMaps(alerta) {
+      if (alerta.coords) {
+        return `https://www.google.com/maps?q=${alerta.coords.lat},${alerta.coords.lng}`;
+      }
+      if (alerta.referencia && alerta.referencia !== 'Sin dirección registrada') {
+        return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(alerta.referencia)}`;
+      }
+      return null;
+    }
+
+    // --- Pulsación prolongada SOS (1.5s) ---
+    const HOLD_DURATION = 1500;
+    const RING_CIRCUMFERENCE = 2 * Math.PI * 102;
+    let holdStart = null;
+    let holdRaf = null;
+    let triggered = false;
+
+    const sosBtn = document.getElementById('sosButton');
+    const progressRing = document.getElementById('sosProgressRing');
+    const sosSubtext = document.getElementById('sosSubtext');
+
+    function resetHold() {
+      if (holdRaf) cancelAnimationFrame(holdRaf);
+      holdStart = null;
+      triggered = false;
+      progressRing.style.strokeDashoffset = RING_CIRCUMFERENCE;
+      sosSubtext.textContent = 'Mantener 1.5s';
+    }
+
+    function updateHold(timestamp) {
+      if (!holdStart) holdStart = timestamp;
+      const elapsed = timestamp - holdStart;
+      const progress = Math.min(elapsed / HOLD_DURATION, 1);
+      progressRing.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
+      if (progress < 1) {
+        sosSubtext.textContent = `${((HOLD_DURATION - elapsed) / 1000).toFixed(1)}s...`;
+        holdRaf = requestAnimationFrame(updateHold);
+      } else if (!triggered) {
+        triggered = true;
+        sosSubtext.textContent = '¡ACTIVADA!';
+        dispararAlertaSOS();
+        setTimeout(resetHold, 600);
+      }
+    }
+
+    function startHold(e) {
+      e.preventDefault();
+      if (holdRaf) cancelAnimationFrame(holdRaf);
+      holdStart = null;
+      triggered = false;
+      holdRaf = requestAnimationFrame(updateHold);
+    }
+
+    sosBtn.addEventListener('pointerdown', startHold);
+    sosBtn.addEventListener('pointerup', resetHold);
+    sosBtn.addEventListener('pointerleave', resetHold);
+    sosBtn.addEventListener('pointercancel', resetHold);
+
+    async function dispararAlertaSOS() {
+      // 1. Iniciar sirena inmediatamente
+      isMuted = false;
+      document.getElementById('muteBtn').textContent = '🔇 Silenciar';
+      startSiren();
+
+      // 2. Crear alerta preliminar con respaldo de dirección del perfil
+      const alerta = {
+        id: `alerta_${Date.now()}`,
+        tipo: selectedIncident,
+        vecino: profile.nombre || 'Vecino Anónimo',
+        referencia: profile.direccion || 'Sin dirección registrada',
+        coords: null,
+        estado: 'activa',
+        creadaEn: new Date().toISOString()
+      };
+
+      activeAlertId = alerta.id;
+      alerts.unshift(alerta);
+      saveAlerts();
+      showActiveBanner(alerta);
+      renderFeed();
+      updateCommunityStatus();
+
+      // 3. Intentar obtener GPS sin bloquear la alarma
+      const coords = await obtenerUbicacionActual();
+      if (coords) {
+        alerta.coords = coords;
+        saveAlerts();
+        if (activeAlertId === alerta.id) showActiveBanner(alerta);
+        renderFeed();
+      }
+    }
+
+    function showActiveBanner(alerta) {
+      const banner = document.getElementById('activeBanner');
+      const details = document.getElementById('bannerDetails');
+      const mapsLink = document.getElementById('bannerMapsLink');
+
+      const ubicacionTexto = alerta.coords
+        ? `${alerta.referencia} • GPS (±${alerta.coords.precision_m} m)`
+        : `${alerta.referencia} • Sin señal GPS`;
+
+      details.innerHTML = `<strong>${alerta.tipo}</strong> — ${alerta.vecino}<br>📍 ${ubicacionTexto}`;
+
+      const url = generarEnlaceMaps(alerta);
+      if (url) {
+        mapsLink.href = url;
+        mapsLink.classList.remove('hidden');
+      } else {
+        mapsLink.classList.add('hidden');
+      }
+
+      banner.classList.remove('hidden');
+      if (!timerInterval) {
+        secondsElapsed = 0;
+        document.getElementById('bannerTimer').textContent = '00:00';
+        timerInterval = setInterval(() => {
+          secondsElapsed++;
+          const m = String(Math.floor(secondsElapsed / 60)).padStart(2, '0');
+          const s = String(secondsElapsed % 60).padStart(2, '0');
+          document.getElementById('bannerTimer').textContent = `${m}:${s}`;
+        }, 1000);
+      }
+    }
+
+    function stopActiveAlarm() {
+      stopSirenSoundOnly();
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+      document.getElementById('activeBanner').classList.add('hidden');
+      if (activeAlertId) {
+        const idx = alerts.findIndex(a => a.id === activeAlertId);
+        if (idx !== -1 && alerts[idx].estado === 'activa') {
+          alerts[idx].estado = 'atendida';
+          saveAlerts();
+        }
+        activeAlertId = null;
+      }
+      renderFeed();
+      updateCommunityStatus();
+    }
+
+    // --- Selector de incidente ---
+    document.querySelectorAll('.incident-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedIncident = btn.dataset.type;
+        document.querySelectorAll('.incident-btn').forEach(b => {
+          b.className = 'incident-btn flex items-center justify-between px-4 py-3 rounded-xl border-2 border-slate-800 bg-slate-950/60 text-slate-300 font-semibold text-sm transition';
+          b.querySelector('.check').className = 'check text-transparent';
+        });
+        btn.className = 'incident-btn flex items-center justify-between px-4 py-3 rounded-xl border-2 border-red-500 bg-red-500/15 text-red-200 font-semibold text-sm transition';
+        btn.querySelector('.check').className = 'check text-red-400';
+      });
+    });
+
+    // --- Navegación de pestañas ---
+    function switchTab(tab) {
+      ['sos', 'feed', 'profile'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+        const nav = document.getElementById(`nav-${t}`);
+        nav.classList.toggle('text-red-400', t === tab);
+        nav.classList.toggle('text-slate-400', t !== tab);
+      });
+      if (tab === 'feed') renderFeed();
+    }
+
+    // --- Feed e historial ---
+    function saveAlerts() {
+      localStorage.setItem(STORAGE_KEYS.alerts, JSON.stringify(alerts));
+    }
+
+    function updateAlertStatus(id, estado) {
+      const idx = alerts.findIndex(a => a.id === id);
+      if (idx !== -1) {
+        alerts[idx].estado = estado;
+        saveAlerts();
+        if (activeAlertId === id && estado !== 'activa') {
+          stopSirenSoundOnly();
+          if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+          document.getElementById('activeBanner').classList.add('hidden');
+          activeAlertId = null;
+        }
+        renderFeed();
+        updateCommunityStatus();
+      }
+    }
+
+    function clearResolvedAlerts() {
+      alerts = alerts.filter(a => a.estado === 'activa');
+      saveAlerts();
+      renderFeed();
+      updateCommunityStatus();
+    }
+
+    function updateCommunityStatus() {
+      const hasActive = alerts.some(a => a.estado === 'activa');
+      const statusEl = document.getElementById('communityStatus');
+      const badge = document.getElementById('feedBadge');
+      if (hasActive) {
+        statusEl.className = 'flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/20 border border-red-500/50 text-red-400 text-xs font-semibold animate-pulse';
+        statusEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-red-500"></span>Alerta Activa';
+        badge.classList.remove('hidden');
+      } else {
+        statusEl.className = 'flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-xs font-semibold';
+        statusEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span>Segura';
+        badge.classList.add('hidden');
+      }
+    }
+
+    function renderFeed() {
+      const container = document.getElementById('feedContainer');
+      if (alerts.length === 0) {
+        container.innerHTML = `
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-slate-400 text-sm">
+            No hay alertas registradas en tu comunidad.
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = alerts.map(alerta => {
+        const mapsUrl = generarEnlaceMaps(alerta);
+        const hora = new Date(alerta.creadaEn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const ubicacionTexto = alerta.coords
+          ? `${alerta.referencia} • GPS (±${alerta.coords.precision_m} m)`
+          : `${alerta.referencia} • GPS no disponible`;
+
+        const estadoBadge = alerta.estado === 'activa'
+          ? '<span class="px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 text-[11px] font-bold uppercase">Activa</span>'
+          : alerta.estado === 'atendida'
+            ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[11px] font-bold uppercase">Atendida</span>'
+            : '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-bold uppercase">Falsa alarma</span>';
+
+        return `
+          <div class="bg-slate-900 border ${alerta.estado === 'activa' ? 'border-red-500/60' : 'border-slate-800'} rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-bold text-sm ${alerta.estado === 'activa' ? 'text-red-400' : 'text-slate-100'}">${alerta.tipo}</span>
+              ${estadoBadge}
+            </div>
+            <p class="text-xs text-slate-300">Reportado por: <strong>${alerta.vecino}</strong> • <span class="text-slate-400">${hora}</span></p>
+            <p class="text-xs text-amber-300">📍 ${ubicacionTexto}</p>
+            <div class="flex flex-wrap gap-2 pt-1">
+              ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">
+                Abrir en Google Maps
+              </a>` : ''}
+              ${alerta.estado === 'activa' ? `
+                <button onclick="updateAlertStatus('${alerta.id}', 'atendida')"
+                        class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
+                  Marcar atendida
+                </button>
+                <button onclick="updateAlertStatus('${alerta.id}', 'falsa')"
+                        class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">
+                  Falsa alarma
+                </button>` : ''}
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // --- Perfil y Contactos ---
+    function loadProfile() {
+      document.getElementById('profileName').value = profile.nombre || '';
+      document.getElementById('profileAddress').value = profile.direccion || '';
+      document.getElementById('profilePhone').value = profile.telefono || '';
+    }
+
+    function saveProfile() {
+      profile = {
+        nombre: document.getElementById('profileName').value.trim(),
+        direccion: document.getElementById('profileAddress').value.trim(),
+        telefono: document.getElementById('profilePhone').value.trim()
+      };
+      localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(profile));
+      const msg = document.getElementById('profileSavedMsg');
+      msg.classList.remove('hidden');
+      setTimeout(() => msg.classList.add('hidden'), 2500);
+    }
+
+    function renderContacts() {
+      const list = document.getElementById('contactsList');
+      list.innerHTML = contacts.map(c => `
+        <div class="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2.5">
+          <div>
+            <p class="text-sm font-semibold">${c.nombre}</p>
+            <p class="text-xs text-slate-400">${c.telefono}</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <a href="tel:${c.telefono}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">Llamar</a>
+            ${!c.sistema ? `<button onclick="deleteContact('${c.id}')" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-red-900/60 text-xs text-red-400">✕</button>` : ''}
+          </div>
+        </div>`).join('');
+    }
+
+    function addContact() {
+      const nombre = document.getElementById('newContactName').value.trim();
+      const telefono = document.getElementById('newContactPhone').value.trim();
+      if (!nombre || !telefono) return;
+      contacts.push({ id: `c_${Date.now()}`, nombre, telefono, sistema: false });
+      localStorage.setItem(STORAGE_KEYS.contacts, JSON.stringify(contacts));
+      document.getElementById('newContactName').value = '';
+      document.getElementById('newContactPhone').value = '';
+      renderContacts();
+    }
+
+    function deleteContact(id) {
+      contacts = contacts.filter(c => c.id !== id);
+      localStorage.setItem(STORAGE_KEYS.contacts, JSON.stringify(contacts));
+      renderContacts();
+    }
+
+    // Inicialización
+    loadProfile();
+    renderContacts();
+    renderFeed();
+    updateCommunityStatus();
+  </script>
+</body>
+</html>
