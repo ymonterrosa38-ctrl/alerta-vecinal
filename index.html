@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <title>AlertaVecinal - Seguridad Comunitaria</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; user-select: none; }
     input, textarea, select { user-select: text; }
@@ -63,7 +64,7 @@
         <h1 class="text-lg font-extrabold tracking-tight flex items-center gap-2">
           <span class="text-red-500">🚨</span> AlertaVecinal
         </h1>
-        <p class="text-[11px] text-slate-400">Red de Seguridad Comunitaria</p>
+        <p id="syncStatus" class="text-[11px] text-slate-400">Red de Seguridad Comunitaria</p>
       </div>
       <div id="communityStatus" class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-xs font-semibold">
         <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -208,6 +209,23 @@
   </nav>
 
   <script>
+    // =========================================================================
+    // CONFIGURACIÓN DE SUPABASE (SOLO PEGA TUS 2 DATOS AQUÍ)
+    // =========================================================================
+    const SUPABASE_URL = 'https://thosonpohbehtxeskuif.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_lq-ZPTFyX5YXzEw6LTu1Bg_ZWnW_diq';
+    const COMUNIDAD_ID = 'san-marcos-sector-1'; // Puedes cambiarlo por el nombre de tu barrio
+
+    const supabaseConfigurado =
+      window.supabase &&
+      SUPABASE_URL.startsWith('https://') &&
+      !SUPABASE_URL.includes('PEGA_AQUI') &&
+      !SUPABASE_ANON_KEY.includes('PEGA_AQUI');
+
+    const sb = supabaseConfigurado
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
     // --- Estado y persistencia local ---
     const STORAGE_KEYS = {
       profile: 'alertavecinal_profile_v1',
@@ -225,6 +243,118 @@
       { id: 'c1', nombre: 'Policía Nacional', telefono: '123', sistema: true }
     ];
     let alerts = JSON.parse(localStorage.getItem(STORAGE_KEYS.alerts)) || [];
+    let knownAlertIds = new Set(alerts.map(a => a.id));
+    let initialLoadDone = false;
+
+    function updateSyncLabel(texto, ok = true) {
+      const el = document.getElementById('syncStatus');
+      if (!el) return;
+      el.textContent = texto;
+      el.className = ok
+        ? 'text-[11px] text-emerald-400'
+        : 'text-[11px] text-amber-400';
+    }
+
+    // --- Funciones Supabase Realtime ---
+    async function cargarAlertasRemotas() {
+      if (!sb) {
+        updateSyncLabel('Modo local (falta configurar Supabase)', false);
+        return;
+      }
+
+      const { data, error } = await sb
+        .from('alerts')
+        .select('*')
+        .eq('comunidad_id', COMUNIDAD_ID)
+        .order('creada_en', { ascending: false })
+        .limit(50);
+
+      if (error) {
+        console.warn('Error cargando alertas:', error.message);
+        updateSyncLabel('Error de conexión con Supabase', false);
+        return;
+      }
+
+      alerts = data.map(row => ({
+        id: row.id,
+        tipo: row.tipo,
+        vecino: row.vecino,
+        referencia: row.referencia,
+        coords: row.coords,
+        estado: row.estado,
+        creadaEn: row.creada_en
+      }));
+
+      knownAlertIds = new Set(alerts.map(a => a.id));
+      initialLoadDone = true;
+      saveAlerts();
+      renderFeed();
+      updateCommunityStatus();
+      updateSyncLabel(`● En vivo • ${COMUNIDAD_ID}`, true);
+    }
+
+    async function publicarAlertaRemota(alerta) {
+      if (!sb) return;
+      const { error } = await sb.from('alerts').upsert({
+        id: alerta.id,
+        comunidad_id: COMUNIDAD_ID,
+        tipo: alerta.tipo,
+        vecino: alerta.vecino,
+        referencia: alerta.referencia,
+        coords: alerta.coords,
+        estado: alerta.estado,
+        creada_en: alerta.creadaEn
+      });
+      if (error) console.warn('Error publicando alerta:', error.message);
+    }
+
+    async function actualizarEstadoRemoto(id, estado) {
+      if (!sb) return;
+      const { error } = await sb
+        .from('alerts')
+        .update({ estado })
+        .eq('id', id)
+        .eq('comunidad_id', COMUNIDAD_ID);
+      if (error) console.warn('Error actualizando estado:', error.message);
+    }
+
+    function suscribirAlertasEnVivo() {
+      if (!sb) return;
+      sb.channel('alerts-realtime')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'alerts',
+            filter: `comunidad_id=eq.${COMUNIDAD_ID}`
+          },
+          async (payload) => {
+            const nuevaId = payload.new?.id;
+            const esInsercionNueva =
+              payload.eventType === 'INSERT' &&
+              initialLoadDone &&
+              nuevaId &&
+              !knownAlertIds.has(nuevaId);
+
+            await cargarAlertasRemotas();
+
+            // Si llegó una alerta activa disparada por otro vecino, mostrar banner
+            if (esInsercionNueva && payload.new.estado === 'activa') {
+              activeAlertId = payload.new.id;
+              showActiveBanner({
+                id: payload.new.id,
+                tipo: payload.new.tipo,
+                vecino: payload.new.vecino,
+                referencia: payload.new.referencia,
+                coords: payload.new.coords
+              });
+              startSiren();
+            }
+          }
+        )
+        .subscribe();
+    }
 
     // --- Sirena Web Audio API ---
     let audioCtx = null;
@@ -377,19 +507,24 @@
       };
 
       activeAlertId = alerta.id;
+      knownAlertIds.add(alerta.id);
       alerts.unshift(alerta);
       saveAlerts();
       showActiveBanner(alerta);
       renderFeed();
       updateCommunityStatus();
 
-      // 3. Intentar obtener GPS sin bloquear la alarma
+      // 3. Publicar inmediatamente en Supabase
+      await publicarAlertaRemota(alerta);
+
+      // 4. Intentar obtener GPS y actualizar la alerta en vivo
       const coords = await obtenerUbicacionActual();
       if (coords) {
         alerta.coords = coords;
         saveAlerts();
         if (activeAlertId === alerta.id) showActiveBanner(alerta);
         renderFeed();
+        await publicarAlertaRemota(alerta);
       }
     }
 
@@ -425,7 +560,7 @@
       }
     }
 
-    function stopActiveAlarm() {
+    async function stopActiveAlarm() {
       stopSirenSoundOnly();
       if (timerInterval) {
         clearInterval(timerInterval);
@@ -433,10 +568,12 @@
       }
       document.getElementById('activeBanner').classList.add('hidden');
       if (activeAlertId) {
-        const idx = alerts.findIndex(a => a.id === activeAlertId);
+        const idCerrar = activeAlertId;
+        const idx = alerts.findIndex(a => a.id === idCerrar);
         if (idx !== -1 && alerts[idx].estado === 'activa') {
           alerts[idx].estado = 'atendida';
           saveAlerts();
+          await actualizarEstadoRemoto(idCerrar, 'atendida');
         }
         activeAlertId = null;
       }
@@ -473,7 +610,7 @@
       localStorage.setItem(STORAGE_KEYS.alerts, JSON.stringify(alerts));
     }
 
-    function updateAlertStatus(id, estado) {
+    async function updateAlertStatus(id, estado) {
       const idx = alerts.findIndex(a => a.id === id);
       if (idx !== -1) {
         alerts[idx].estado = estado;
@@ -486,6 +623,7 @@
         }
         renderFeed();
         updateCommunityStatus();
+        await actualizarEstadoRemoto(id, estado);
       }
     }
 
@@ -617,6 +755,7 @@
     renderContacts();
     renderFeed();
     updateCommunityStatus();
+    cargarAlertasRemotas().then(suscribirAlertasEnVivo);
   </script>
 </body>
 </html>
